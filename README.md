@@ -4,6 +4,8 @@
 
 Guardian Vault is a responsive browser app that demonstrates two ways to recover access to a wallet: trusted guardians can approve a new owner, and a secret can be split into shares that are later recombined. The project is designed for a live classroom demo and runs as a local simulation.
 
+**Live demo:** [pblblockchain.vercel.app](https://pblblockchain.vercel.app) · **Source:** [github.com/Arnav2580/guardian-vault-social-recovery](https://github.com/Arnav2580/guardian-vault-social-recovery)
+
 > **Safety:** This prototype generates demo-only random data. It does not connect to a blockchain, store funds, or implement a production wallet. Never enter a real seed phrase or private key.
 
 ## Features
