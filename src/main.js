@@ -16,6 +16,7 @@ const state = {
   threshold: 3,
   totalShares: 5,
   recovered: false,
+  tutorialOpen: false,
   toastTimer: null,
 };
 
@@ -149,11 +150,19 @@ function appShell(content) {
 }
 function navItem(id, ico, title) { return `<button class="nav-item ${state.tab===id?'active':''}" data-tab="${id}">${icon(ico,18)}<span>${title}</span>${id==='recovery'&&state.recovery&&!state.recovery.canceled&&!state.recovery.finalized?'<i class="nav-dot"></i>':''}</button>`; }
 
+function tutorialCard() {
+  const walletReady = Boolean(state.wallet);
+  const recoveryStarted = Boolean(state.recovery);
+  const backupReady = state.recovered;
+  return `<section class="quick-tutorial ${state.tutorialOpen?'is-open':''}"><button class="tutorial-toggle" data-tutorial-toggle aria-expanded="${state.tutorialOpen}"><span class="tutorial-badge">${icon('spark',16)}</span><span class="tutorial-toggle-copy"><b>Quick tutorial</b><small>Follow the 3 steps to try both recovery methods</small></span><span class="tutorial-time">2 MIN</span><span class="tutorial-chevron">${state.tutorialOpen?'−':'+'}</span></button>${state.tutorialOpen?`<div class="tutorial-steps"><div class="tutorial-step ${walletReady?'complete':''}"><span class="tutorial-number">${walletReady?icon('check',13):'01'}</span><div><b>Create a demo wallet</b><small>Get a sample address and five guardians.</small></div>${walletReady?'<span class="tutorial-done">Done</span>':`<button class="tutorial-link" data-action="create-wallet">Create ${icon('arrow',13)}</button>`}</div><div class="tutorial-step ${recoveryStarted?'complete':''}"><span class="tutorial-number">${recoveryStarted?icon('check',13):'02'}</span><div><b>Try social recovery</b><small>Start a request and collect three guardian votes.</small></div>${recoveryStarted?'<span class="tutorial-done">Done</span>':`<button class="tutorial-link" data-tab="recovery">Open ${icon('arrow',13)}</button>`}</div><div class="tutorial-step ${backupReady?'complete':''}"><span class="tutorial-number">${backupReady?icon('check',13):'03'}</span><div><b>Rebuild a Shamir backup</b><small>Split the secret, then paste any three shares.</small></div>${backupReady?'<span class="tutorial-done">Done</span>':`<button class="tutorial-link" data-tab="backup">Open ${icon('arrow',13)}</button>`}</div></div>`:''}</section>`;
+}
+
 function overview() {
   const active = state.recovery && !state.recovery.canceled && !state.recovery.finalized;
   const count = state.recovery?.approvals.length || 0;
   return `<section class="page-content">
     <div class="welcome-row"><div><div class="eyebrow">MONDAY, DECEMBER 1, 2026 <span class="live-dot"></span> DEMO MODE</div><h1>Good morning, Arnav <span class="wave">✳</span></h1><p class="page-subtitle">Your wallet has a safety net. Here's how it's looking.</p></div><button class="button button-primary" data-action="${state.wallet?'new-wallet':'create-wallet'}">${icon(state.wallet?'spark':'plus',17)} ${state.wallet?'Reset demo wallet':'Create demo wallet'}</button></div>
+    ${tutorialCard()}
     ${!state.wallet?`<div class="welcome-card"><div class="welcome-copy"><span class="welcome-icon">${icon('shield',23)}</span><h2>A wallet that can find its way back</h2><p>Set up trusted guardians and split a backup secret. Explore both recovery paths in a safe local simulation.</p><button class="button button-dark" data-action="create-wallet">Create your demo wallet ${icon('arrow',15)}</button><div class="welcome-caption">Takes less than a minute · No blockchain connection</div></div><div class="welcome-visual"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit-center">${icon('shield',30)}</div><div class="orbit-node node-1">M</div><div class="orbit-node node-2">L</div><div class="orbit-node node-3">A</div><div class="orbit-node node-4">N</div><div class="orbit-node node-5">S</div><div class="orbit-caption">5 trusted guardians</div></div></div>`:''}
     <div class="section-heading"><div><h2>Wallet overview</h2><p>A quick look at your recovery setup</p></div><button class="text-button" data-tab="guardians">Manage guardians ${icon('arrow',14)}</button></div>
     <div class="stats-grid"><article class="stat-card balance-card"><div class="stat-top"><span>DEMO BALANCE</span><span class="stat-icon">${icon('spark',17)}</span></div><div class="stat-number">${state.wallet?state.wallet.balance:'—'} <small>ETH</small></div><div class="stat-sub">Local demo funds <span>·</span> no real value</div><div class="balance-line"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></article>
@@ -189,6 +198,7 @@ function render() {
 }
 function bindEvents() {
   $$('[data-tab]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); state.tab = el.dataset.tab; render(); }));
+  $('[data-tutorial-toggle]')?.addEventListener('click', () => { state.tutorialOpen = !state.tutorialOpen; render(); });
   $$('[data-action]').forEach(el => el.addEventListener('click', () => {
     const a = el.dataset.action;
     if (a === 'create-wallet' || a === 'new-wallet') makeWallet();

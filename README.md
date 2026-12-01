@@ -36,11 +36,12 @@ The `dist/` directory is a static site and can be deployed to Vercel.
 
 ## Live demo walkthrough
 
-1. Select **Create demo wallet** on the overview. This creates an in-memory sample wallet and five sample guardians.
-2. Open **Guardians** to explain the 3-of-5 rule.
-3. Open **Recovery**, start a simulation, and approve with two additional guardians. Point out that an owner can cancel before finalization.
-4. Open **Shamir backup** and create five shares. Copy any three into the reconstruction form and show that the original 32-byte value is recovered.
-5. Refresh the page to reset the demo. Wallet state is not persisted.
+Use the collapsible **Quick tutorial** on the overview to move through the three main tasks. For a live presentation:
+
+1. Select **Create demo wallet**. This creates an in-memory sample wallet and five sample guardians.
+2. Open **Recovery**, start a simulation, and approve with two additional guardians. Point out that the current owner can cancel before finalization.
+3. Open **Shamir backup**, create five shares, then paste any three into the reconstruction form to recover the original 32-byte demo secret.
+4. Refresh the page to reset the demo. Wallet state is not persisted.
 
 ## How the Shamir demo works
 
