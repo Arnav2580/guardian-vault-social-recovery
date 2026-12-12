@@ -232,6 +232,7 @@ function appShell(content) {
       <div class="nav-label">WORKSPACE</div>
       <nav class="main-nav">
         ${navItem('overview','grid','Overview')}${navItem('guardians','users','Guardians')}${navItem('recovery','clock','Recovery')}${navItem('backup','key','Shamir backup')}
+        <a class="nav-item" href="/testnet.html" aria-label="Base Sepolia lab">${icon('arrow',18)}<span>Base Sepolia lab</span></a>
       </nav>
       <div class="sidebar-bottom"><div class="security-note"><div class="security-note-icon">${icon('shield',17)}</div><strong>Your keys stay yours</strong><p>Everything runs locally in this demo. No data leaves your browser.</p></div><div class="profile-row"><div class="profile-avatar">A</div><div><strong>Arnav</strong><small>Project demo</small></div><button class="icon-button" aria-label="Profile menu">${icon('dots')}</button></div></div>
     </aside>

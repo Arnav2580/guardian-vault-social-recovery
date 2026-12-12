@@ -3,3 +3,7 @@ dist/
 .vercel/
 .env*
 *.log
+out/
+cache/
+broadcast/
+src/account-artifact.json

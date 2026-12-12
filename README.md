@@ -92,9 +92,35 @@ This is a static Vite app. On Vercel, import the GitHub repository and use:
 
 No environment variables are needed. Deploying the frontend does not turn the local simulation into an on-chain wallet.
 
-## Next steps for a full project implementation
+## Contract wallet and Base Sepolia lab
 
-The review presentation also proposes a Solidity smart-account wallet, guardian voting with a real cancelable time lock, Foundry tests, a Base Sepolia deployment, ERC-4337 integration, and verifiable shares with Feldman-style commitments. Those require a distinct contract and testnet implementation. This project keeps the requested demo local, so those items remain future work.
+Open `/testnet.html` or choose **Base Sepolia lab** in the dashboard. This page uses your browser wallet to sign transactions. Do not paste a private key. The dashboard simulation and the original offline GV2 backup remain separate from this lab.
+
+- `contracts/GuardianAccount.sol`: an ERC-4337 v0.7 account with owner execution, five distinct guardians, three required votes, a 48-hour delay starting at the third vote, owner cancellation, and permissionless finalization after the delay. Guardian changes cancel an active recovery. Recovery IDs prevent stale votes. Ownership epochs invalidate signatures from previous ownership periods.
+- `src/testnet.js`: deploy and interact through MetaMask on Base Sepolia (84532). The account uses EntryPoint v0.7 at `0x0000000071727De22E5E9d8BAf0edAc6f37da032`. Each guardian must sign from a distinct account. The new owner cannot also be a guardian.
+- ERC-4337: enter a Base Sepolia bundler endpoint supporting EntryPoint v0.7. Fund the deployed account with test ETH for gas. The page estimates, signs, and submits a UserOperation, and lets you check its receipt. The account-specific signing payload is the EIP-191 signature of `keccak256(abi.encode(userOpHash, ownerEpoch))`. Paymasters and counterfactual account deployment are not included.
+- `src/vss.js`: Feldman verification over secp256k1, with Shamir polynomials over the curve's scalar field. This is a different format from GV2 and is demonstrated with disposable random scalars in the lab. Commitments reveal the group public key; distribute the original commitment manifest through a trusted channel. Verification does not prove that an attacker-supplied manifest belongs to your backup.
+
+### Run checks
+
+```bash
+npm install
+npm run test:contracts
+npm run test:vss
+npm run build
+```
+
+On Windows, the optional Forge binary runs through the provided script. On macOS/Linux install Foundry (`https://getfoundry.sh`) first. Contract tests include insufficient votes, early finalization, cancellation, duplicate and stale votes, unauthorized execution, signature validation after recovery, and a signed UserOperation executed through the real EntryPoint contract with replay rejection. VSS tests cover every three-share combination, tampering, duplicate shares, and mixed backup sets.
+
+### Deploy with MetaMask
+
+1. Use a disposable MetaMask account and obtain free **Base Sepolia** test ETH. Mainnet ETH is unnecessary.
+2. Open the lab, connect MetaMask, and approve switching to Base Sepolia.
+3. Enter five distinct guardian public addresses, different from the connected owner. You must control or coordinate those accounts to demonstrate voting.
+4. Click **Deploy 3-of-5 wallet** and approve the contract deployment in MetaMask. Save the contract address and transaction hash shown in the page.
+5. Read the account, switch to guardian accounts, and start/approve recovery. The real 48-hour delay cannot be skipped on Base Sepolia; automated tests advance a local EVM clock instead.
+
+**Deployment status:** Browser deployment tooling is implemented, but no Base Sepolia contract deployment or live bundler transaction has been confirmed. Those require a funded testnet account and user wallet approvals. No contract address is claimed until a transaction confirms. The code is unaudited and intended for test ETH only.
 
 ## Source material
 

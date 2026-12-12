@@ -5,10 +5,26 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
+    "build": "node scripts/compile-contracts.mjs && vite build",
+    "test:vss": "node --test test/vss.test.mjs",
+    "test:contracts": "node scripts/forge.mjs test",
     "preview": "vite preview --host 127.0.0.1"
   },
   "devDependencies": {
+    "solc": "0.8.26",
     "vite": "^6.2.2"
+  },
+  "dependencies": {
+    "@account-abstraction/contracts": "^0.7.0",
+    "@noble/curves": "^1.9.7",
+    "@openzeppelin/contracts": "^5.0.2",
+    "ethers": "^6.15.0"
+  },
+  "optionalDependencies": {
+    "@foundry-rs/forge-win32-amd64": "1.7.1"
+  },
+  "overrides": {
+    "ws": "8.23.0",
+    "tmp": "0.2.7"
   }
 }
