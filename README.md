@@ -94,6 +94,18 @@ No environment variables are needed. Deploying the frontend does not turn the lo
 
 ## Contract wallet and Base Sepolia lab
 
+### Easiest presentation: guided demo
+
+Open `/demo.html`. It generates a disposable owner, five guardians and a replacement owner, and displays their private keys for educational use. Keys stay in this tab and disappear on refresh. Never send mainnet funds to these accounts.
+
+1. Click **Generate demo wallets**.
+2. Fund the displayed original-owner address with 0.005 **Base Sepolia test ETH**, either through the MetaMask funding button or a faucet. Testnet funding is still required; generated keys do not contain free ETH.
+3. Click **Deploy demo wallet**. The app funds three guardians and deploys a dedicated `DemoGuardianAccount` on Base Sepolia.
+4. Show original-owner access, then click **Simulate lost access + approve recovery**. The app signs with the three generated guardians, so no account switching or manual key copying is needed.
+5. Wait for the real 60-second demo delay, finalize, and show replacement-owner access. Optional cancellation demonstrates the original owner's veto.
+
+The demo contract restricts deployment to Base Sepolia or local chain 31337 and uses a 60-second delay. The standard `GuardianAccount` still uses 48 hours. Test ETH budgets are estimates; extra funding may be needed if fees rise. Keep the tab open until the presentation finishes.
+
 Open `/testnet.html` or choose **Base Sepolia lab** in the dashboard. This page uses your browser wallet to sign transactions. Do not paste a private key. The dashboard simulation and the original offline GV2 backup remain separate from this lab.
 
 - `contracts/GuardianAccount.sol`: an ERC-4337 v0.7 account with owner execution, five distinct guardians, three required votes, a 48-hour delay starting at the third vote, owner cancellation, and permissionless finalization after the delay. Guardian changes cancel an active recovery. Recovery IDs prevent stale votes. Ownership epochs invalidate signatures from previous ownership periods.

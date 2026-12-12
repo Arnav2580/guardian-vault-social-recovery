@@ -66,7 +66,7 @@ contract GuardianAccount is BaseAccount {
     function _approve() internal {
         require(isGuardian[msg.sender] && !voted[recoveryId][msg.sender], 'invalid vote');
         voted[recoveryId][msg.sender] = true; approvals++;
-        if (approvals == THRESHOLD) readyAt = block.timestamp + DELAY;
+        if (approvals == THRESHOLD) readyAt = block.timestamp + recoveryDelay();
         emit RecoveryApproved(recoveryId, msg.sender, approvals);
     }
     function cancelRecovery() external onlyOwner {
@@ -79,6 +79,7 @@ contract GuardianAccount is BaseAccount {
         emit OwnerChanged(old, owner, ownerEpoch);
     }
     function _clearRecovery() internal { proposedOwner = address(0); approvals = 0; readyAt = 0; }
+    function recoveryDelay() public pure virtual returns (uint256) { return DELAY; }
     function _validateSignature(PackedUserOperation calldata op, bytes32 hash) internal view override returns (uint256) {
         // Epoch binds signatures to current ownership, even if an old owner returns later.
         bytes32 digest = MessageHashUtils.toEthSignedMessageHash(keccak256(abi.encode(hash, ownerEpoch)));
