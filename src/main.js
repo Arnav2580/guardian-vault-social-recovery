@@ -12,10 +12,12 @@ const state = {
   wallet: null,
   guardians: [],
   recovery: null,
+  backupSecret: null,
   shares: [],
   threshold: 3,
   totalShares: 5,
   recovered: false,
+  recoveredOutput: '',
   tutorialOpen: false,
   toastTimer: null,
 };
@@ -27,10 +29,12 @@ function escapeHtml(s = '') {
 function makeWallet() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   state.wallet = { secret: [...bytes].map(b => b.toString(16).padStart(2, '0')).join(''), address: address(), balance: (0.2 + Math.random() * 4.8).toFixed(3), created: new Date() };
+  state.backupSecret = { hex: state.wallet.secret, format: 'demo', kind: 'demo' };
   state.guardians = names.map((name, i) => ({ name, address: address(), color: ['mint','blue','orange','lilac','rose'][i], approved: false }));
   state.recovery = null;
   state.shares = [];
   state.recovered = false;
+  state.recoveredOutput = '';
   render();
   toast('Demo wallet created');
 }
@@ -39,11 +43,13 @@ function makeWallet() {
 // constant term; coefficients are independently sampled for each byte.
 const P = 257;
 function mod(n) { return ((n % P) + P) % P; }
+function randomFieldElement() { let value; do { value = crypto.getRandomValues(new Uint16Array(1))[0]; } while (value === 65535); return value % P; }
 function pow(a, n) { let out = 1; while (n) { if (n & 1) out = mod(out * a); a = mod(a * a); n >>= 1; } return out; }
 function inv(a) { if (!mod(a)) throw new Error('Division by zero in share data'); return pow(mod(a), P - 2); }
-function splitSecret(hex, total, threshold) {
+function splitSecret(hex, total, threshold, format = 'hex') {
   const secret = hex.match(/../g).map(x => parseInt(x, 16));
-  const coeffs = secret.map(() => [...crypto.getRandomValues(new Uint16Array(threshold - 1))].map(x => x % P));
+  if (!secret.length || secret.length > 256) throw new Error('This demo supports key material from 1 to 256 bytes.');
+  const coeffs = secret.map(() => Array.from({ length: threshold - 1 }, randomFieldElement));
   return Array.from({ length: total }, (_, i) => {
     const x = i + 1;
     const ys = secret.map((value, j) => {
@@ -52,20 +58,26 @@ function splitSecret(hex, total, threshold) {
       return y;
     });
     const payload = ys.map(y => y.toString(16).padStart(3, '0')).join('');
-    return { x, value: `GV1-${x}-${payload}` };
+    return { x, value: `GV2-${format}-${x}-${payload}` };
   });
 }
 function combineShares(rawShares) {
   const parsed = rawShares.map(value => {
-    const match = /^GV1-(\d+)-([0-9a-f]+)$/i.exec(value.trim());
-    if (!match || match[2].length !== 96) throw new Error('A share has an invalid format. Use a complete GV1 share.');
-    const x = Number(match[1]);
+    const legacy = /^GV1-(\d+)-([0-9a-f]+)$/i.exec(value.trim());
+    const current = /^GV2-([a-z0-9]+)-(\d+)-([0-9a-f]+)$/i.exec(value.trim());
+    const match = current || legacy;
+    if (!match) throw new Error('A share has an invalid format. Paste a complete Guardian Vault share.');
+    const format = current ? current[1].toLowerCase() : 'demo';
+    const x = Number(current ? current[2] : legacy[1]);
+    const encoded = current ? current[3] : legacy[2];
+    if (!encoded.length || encoded.length % 3 !== 0 || encoded.length > 768) throw new Error('A share has an invalid payload length.');
     if (x < 1 || x > 255) throw new Error('Share index is outside the supported range.');
-    const ys = match[2].match(/.{3}/g).map(v => parseInt(v, 16));
+    const ys = encoded.match(/.{3}/g).map(v => parseInt(v, 16));
     if (ys.some(y => y >= P)) throw new Error('A share contains invalid field values.');
-    return { x, ys };
+    return { x, ys, format };
   });
   if (new Set(parsed.map(s => s.x)).size !== parsed.length) throw new Error('Each share must have a different index.');
+  if (new Set(parsed.map(s => `${s.ys.length}:${s.format}`)).size !== 1) throw new Error('All shares must come from the same secret and use the same format.');
   const bytes = parsed[0].ys.map((_, k) => {
     let secret = 0;
     parsed.forEach((share, i) => {
@@ -76,7 +88,84 @@ function combineShares(rawShares) {
     if (secret > 255) throw new Error('Shares do not reconstruct a valid byte sequence.');
     return secret.toString(16).padStart(2, '0');
   });
-  return bytes.join('');
+  return { hex: bytes.join(''), format: parsed[0].format };
+}
+
+const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+function isLocalOffline() {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && window.isSecureContext && navigator.onLine === false;
+}
+function hexBytes(hex) { return new Uint8Array(hex.match(/../g).map(byte => parseInt(byte, 16))); }
+function toHex(bytes) { return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join(''); }
+function bytesToBigInt(bytes) { return BigInt(`0x${toHex(bytes) || '0'}`); }
+function base58Decode(value) {
+  let number = 0n;
+  for (const char of value) {
+    const digit = BASE58.indexOf(char);
+    if (digit < 0) throw new Error('Not valid Base58.');
+    number = number * 58n + BigInt(digit);
+  }
+  const bytes = [];
+  while (number > 0n) { bytes.unshift(Number(number & 255n)); number >>= 8n; }
+  for (const char of value) { if (char !== '1') break; bytes.unshift(0); }
+  return new Uint8Array(bytes);
+}
+function base58Encode(bytes) {
+  let number = bytesToBigInt(bytes), result = '';
+  while (number > 0n) { const remainder = Number(number % 58n); result = BASE58[remainder] + result; number /= 58n; }
+  for (const byte of bytes) { if (byte !== 0) break; result = `1${result}`; }
+  return result || '1';
+}
+async function sha256(bytes) { return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)); }
+async function base58CheckEncode(payload) {
+  const first = await sha256(payload), checksum = (await sha256(first)).slice(0, 4);
+  const joined = new Uint8Array(payload.length + checksum.length); joined.set(payload); joined.set(checksum, payload.length);
+  return base58Encode(joined);
+}
+async function decodeWif(wif) {
+  const decoded = base58Decode(wif);
+  if (decoded.length !== 37 && decoded.length !== 38) throw new Error('This does not look like a Bitcoin WIF private key.');
+  const payload = decoded.slice(0, -4), checksum = decoded.slice(-4);
+  const first = await sha256(payload), expected = (await sha256(first)).slice(0, 4);
+  if (checksum.some((byte, i) => byte !== expected[i])) throw new Error('Bitcoin WIF checksum is invalid. Check the copied key.');
+  const version = payload[0], compressed = payload.length === 34 && payload[33] === 1;
+  if (version !== 0x80 && version !== 0xef) throw new Error('Only standard Bitcoin mainnet or testnet WIF keys are supported.');
+  if ((payload.length === 34) !== compressed) throw new Error('Bitcoin WIF compression marker is invalid.');
+  const key = payload.slice(1, 33);
+  const scalar = bytesToBigInt(key);
+  if (scalar < 1n || scalar >= SECP256K1_N) throw new Error('The Bitcoin private key is outside the valid secp256k1 range.');
+  return { hex: toHex(key), format: `btc${version.toString(16)}${compressed ? 'c' : 'u'}` };
+}
+async function encodeWif(hex, format) {
+  const version = Number.parseInt(format.slice(3, 5), 16), compressed = format.endsWith('c');
+  const key = hexBytes(hex), payload = new Uint8Array(1 + key.length + (compressed ? 1 : 0));
+  payload[0] = version; payload.set(key, 1); if (compressed) payload[payload.length - 1] = 1;
+  return base58CheckEncode(payload);
+}
+async function parseSecretInput(input) {
+  const value = input.trim();
+  if (/^0x[0-9a-f]{64}$/i.test(value)) return { hex: value.slice(2).toLowerCase(), format: 'evm0x', kind: 'key' };
+  if (/^[0-9a-f]{64}$/i.test(value)) return { hex: value.toLowerCase(), format: 'evm', kind: 'key' };
+  if (/^[5KL9c][1-9A-HJ-NP-Za-km-z]{50,52}$/.test(value)) return { ...await decodeWif(value), kind: 'key' };
+  if (!/^[!-~]{16,256}$/.test(value) || value.startsWith('{') || value.startsWith('[')) {
+    throw new Error('Paste one encoded private key (hex, WIF, base58, or base64). Seed phrases, JSON files, and extended keys are not supported.');
+  }
+  return { hex: toHex(new TextEncoder().encode(value)), format: 'text', kind: 'key' };
+}
+async function formatRecoveredKey(result) {
+  if (result.format.startsWith('btc')) {
+    const scalar = bytesToBigInt(hexBytes(result.hex));
+    if (hexBytes(result.hex).length !== 32 || scalar < 1n || scalar >= SECP256K1_N) throw new Error('Shares reconstructed an invalid Bitcoin private key.');
+    return await encodeWif(result.hex, result.format);
+  }
+  if (result.format === 'evm0x' || result.format === 'evm') {
+    if (hexBytes(result.hex).length !== 32) throw new Error('Shares did not reconstruct a 32-byte EVM key.');
+    return result.format === 'evm0x' ? `0x${result.hex}` : result.hex;
+  }
+  if (result.format === 'demo') return result.hex;
+  if (result.format === 'text') return new TextDecoder('utf-8', { fatal: true }).decode(hexBytes(result.hex));
+  throw new Error('This share format is not supported.');
 }
 
 function createRecovery() {
@@ -102,9 +191,12 @@ function finalizeRecovery() {
   render(); toast('New wallet owner is active');
 }
 function setupShares() {
-  if (!state.wallet) return toast('Create a demo wallet first', true);
-  state.shares = splitSecret(state.wallet.secret, state.totalShares, state.threshold);
-  render(); toast('5 shares created with a 3 share threshold');
+  if (!state.backupSecret) return toast('Create a demo wallet or import a private key first', true);
+  try {
+    state.shares = splitSecret(state.backupSecret.hex, state.totalShares, state.threshold, state.backupSecret.format);
+    state.recovered = false; state.recoveredOutput = '';
+    render(); toast('5 shares created with a 3 share threshold');
+  } catch (error) { toast(error.message, true); }
 }
 function updateStatus(message, kind = '') { $('#inline-status').innerHTML = message ? `<span class="status-message ${kind}">${message}</span>` : ''; }
 function toast(message, error = false) {
@@ -187,8 +279,19 @@ function recoveryPage() {
 }
 function randomId() { return Math.random().toString(16).slice(2,8).toUpperCase(); }
 
+function keyImportPanel() {
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    return `<section class="key-safety-panel"><div class="key-safety-icon">${icon('lock',17)}</div><div><b>Real key mode is disabled on hosted sites</b><p>To protect private keys, run the app on localhost, disconnect from the internet, then open this page again. The online Vercel demo only handles sample data.</p></div></section>`;
+  }
+  const ready = isLocalOffline();
+  return `<section class="panel key-import-panel"><div class="key-import-heading"><div><div class="eyebrow">LOCAL OFFLINE MODE</div><h3>Use a disposable wallet key</h3><p>Supports one exported private key: Bitcoin WIF, 32-byte hex (including MetaMask-style), or another single encoded string such as Base58/Base64.</p></div><span class="status-chip ${ready?'safe':'warning'}"><i></i>${ready?'Offline ready':'Disconnect first'}</span></div><div class="key-critical-warning">${icon('shield',16)} <span>Never use a wallet you rely on. Anyone who gets 3 shares can spend from it. Use a new empty test wallet, not a seed phrase or a wallet with funds.</span></div><form id="private-key-form"><label class="input-label">SINGLE PRIVATE KEY<textarea name="privateKey" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste Bitcoin WIF, 64 hex characters, or one encoded key" ${ready?'':'disabled'}></textarea></label><label class="key-confirm"><input type="checkbox" name="keyConfirm" ${ready?'':'disabled'}><span>This is a disposable, empty wallet key. I have disconnected this device from the internet.</span></label><div id="key-import-status" aria-live="polite"></div><button class="button button-dark" type="submit" ${ready?'':'disabled'}>${icon('key',15)} Split this key into shares</button></form><small class="key-import-footnote">No seed phrases, JSON wallet files, keystore files, or extended keys. Nothing is saved to disk or sent to a server. This is unaudited classroom code.</small></section>`;
+}
+
 function backupPage() {
-  return `<section class="page-content subpage"><div class="page-title-row"><div><div class="eyebrow">OFF-CHAIN KEY BACKUP</div><h1>Shamir backup</h1><p class="page-subtitle">Split a secret into shares. Rebuild it when enough pieces come together.</p></div><button class="button button-primary" data-action="${state.wallet?'make-shares':'create-wallet'}">${icon('key',16)} ${state.shares.length?'Regenerate shares':'Create shares'}</button></div><div class="info-banner lavender-banner">${icon('key',19)}<div><b>3 of 5 shares can rebuild the secret.</b><p>Each share is a point on a random polynomial. Fewer than three shares do not reveal the secret.</p></div></div>${!state.wallet?`<div class="panel empty-state">${icon('key',26)}<b>Create a demo wallet first</b><p>A random 32-byte demo secret will be generated locally.</p><button class="button button-primary" data-action="create-wallet">Create demo wallet</button></div>`:`<div class="shamir-layout"><section class="panel shares-panel"><div class="panel-head"><div><h3>Your recovery shares</h3><p>${state.shares.length?'Store each share with a different trusted person.':'Generate shares to see how the backup works.'}</p></div><span class="threshold-label"><b>3</b> <span>of</span> <b>5</b></span></div>${state.shares.length?`<div class="share-list">${state.shares.map((s,i)=>`<div class="share-row"><span class="share-index">0${i+1}</span><div class="share-copy"><b>Recovery share ${i+1}</b><code>${s.value.slice(0,18)}••••••••••••••••••••••••••••••••••••••••••</code></div><button class="icon-button copy-button" data-copy="${s.value}" aria-label="Copy recovery share">${icon('copy',16)}</button><span class="share-status">Ready</span></div>`).join('')}</div><div class="share-warning">${icon('lock',15)} <span>Never store all shares in one place. Anyone with 3 shares can reconstruct the demo secret.</span></div>`:`<div class="empty-inline">Shares are generated only in your browser memory.</div>`}</section><section class="panel reconstruct-panel"><div class="panel-head"><div><h3>Reconstruct a secret</h3><p>Paste at least three shares to recover the original demo key.</p></div></div><form id="recovery-form"><div class="share-inputs">${[0,1,2].map((_,i)=>`<label class="input-label">SHARE ${i+1}<textarea name="share${i+1}" placeholder="GV1-${i+1}-…" rows="2" spellcheck="false"></textarea></label>`).join('')}</div><div id="inline-status" aria-live="polite"></div><button class="button button-dark full-button" type="submit">${icon('key',15)} Reconstruct secret</button></form>${state.recovered?`<div class="recovered-secret"><div class="recovered-head">${icon('check',15)} Secret reconstructed</div><code>${state.wallet.secret}</code><small>Matches this demo wallet's original secret</small></div>`:''}<div class="security-inline">${icon('shield',15)} This is a demonstration secret, not a real private key.</div></section></div><section class="concept-strip"><div>${icon('spark',16)}<b>Why Shamir?</b><span>No single guardian has the whole secret.</span></div><div>${icon('users',16)}<b>Threshold control</b><span>Any 3 of 5 shares reconstruct it.</span></div><div>${icon('lock',16)}<b>Local by design</b><span>Share creation runs in this browser.</span></div></section>`}<div class="footnote"><span>${icon('lock',13)}</span> Prototype implementation over F<sub>257</sub>. Does not implement Feldman VSS commitments.</div></section>`;
+  const imported = state.backupSecret?.kind === 'key';
+  const activeFormat = state.backupSecret?.format;
+  const formatLabel = imported ? (activeFormat.startsWith('btc') ? 'Bitcoin WIF' : activeFormat === 'evm' || activeFormat === 'evm0x' ? '32-byte EVM key' : 'Encoded private key') : 'Demo secret';
+  return `<section class="page-content subpage"><div class="page-title-row"><div><div class="eyebrow">OFF-CHAIN KEY BACKUP</div><h1>Shamir backup</h1><p class="page-subtitle">Split a secret into shares. Rebuild it when enough pieces come together.</p></div><button class="button button-primary" data-action="${state.backupSecret?'make-shares':'create-wallet'}">${icon('key',16)} ${state.shares.length?'Regenerate shares':state.backupSecret?'Create shares':'Create demo secret'}</button></div><div class="info-banner lavender-banner">${icon('key',19)}<div><b>3 of 5 shares can rebuild the secret.</b><p>Each share is a point on a random polynomial. Fewer than three shares do not reveal the key.</p></div></div>${keyImportPanel()}${state.backupSecret?`<div class="active-key-banner"><span class="key-loaded-dot"></span><span><b>${imported?'Private key loaded in memory':'Demo secret ready'}</b><small>${formatLabel} · not persisted · ${state.backupSecret.hex.length/2} bytes</small></span><button class="text-button" data-action="clear-key">Clear ${icon('close',14)}</button></div>`:''}<div class="shamir-layout"><section class="panel shares-panel"><div class="panel-head"><div><h3>Recovery shares</h3><p>${state.shares.length?'Keep each share in a separate safe place.':'Create shares for a demo or an offline-loaded key.'}</p></div><span class="threshold-label"><b>3</b> <span>of</span> <b>5</b></span></div>${state.shares.length?`<div class="share-list">${state.shares.map((s,i)=>`<div class="share-row"><span class="share-index">0${i+1}</span><div class="share-copy"><b>Recovery share ${i+1}</b><code>${escapeHtml(s.value.slice(0,24))}…</code></div><button class="icon-button copy-button" data-copy="${escapeHtml(s.value)}" aria-label="Copy recovery share">${icon('copy',16)}</button><span class="share-status">Ready</span></div>`).join('')}</div><div class="share-warning">${icon('lock',15)} <span>Any 3 shares reveal the complete private key. Store them separately and never upload or message them.</span></div>`:`<div class="empty-inline">${state.backupSecret?'Shares are generated only in browser memory.':'Choose a disposable key above or create a demo secret.'}</div>`}${!state.backupSecret?`<button class="button button-secondary full-button" data-action="create-wallet">${icon('spark',15)} Create a demo secret instead</button>`:''}</section><section class="panel reconstruct-panel"><div class="panel-head"><div><h3>Reconstruct from shares</h3><p>Enter any three shares. Their format marker restores a Bitcoin WIF or encoded key.</p></div></div><form id="recovery-form"><div class="share-inputs">${[0,1,2].map((_,i)=>`<label class="input-label">SHARE ${i+1}<textarea name="share${i+1}" placeholder="GV2-…" rows="2" spellcheck="false" autocomplete="off"></textarea></label>`).join('')}</div><div id="inline-status" aria-live="polite"></div><button class="button button-dark full-button" type="submit">${icon('key',15)} Reconstruct secret</button></form>${state.recovered?`<div class="recovered-secret"><div class="recovered-head">${icon('check',15)} Key reconstructed</div><code>${escapeHtml(state.recoveredOutput)}</code><button class="button button-secondary full-button" data-copy-secret="${escapeHtml(state.recoveredOutput)}">${icon('copy',14)} Copy recovered key</button><small>${state.recoveredMatches?'Matches the key currently loaded in memory.':'Recovered from the supplied shares. Keep this key private.'}</small></div>`:''}<div class="security-inline">${icon('shield',15)} Recovered keys are shown only on this device. Clear the session when finished.</div></section></div><section class="concept-strip"><div>${icon('spark',16)}<b>Why Shamir?</b><span>No one share contains the whole secret.</span></div><div>${icon('users',16)}<b>Threshold control</b><span>Any 3 of 5 shares reconstruct it.</span></div><div>${icon('lock',16)}<b>Local by design</b><span>No cloud storage or server upload.</span></div></section><div class="footnote"><span>${icon('lock',13)}</span> Prototype over F<sub>257</sub>. Not audited; does not implement Feldman VSS. Never test with a wallet you use.</div></section>`;
 }
 
 function render() {
@@ -199,10 +302,25 @@ function render() {
 function bindEvents() {
   $$('[data-tab]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); state.tab = el.dataset.tab; render(); }));
   $('[data-tutorial-toggle]')?.addEventListener('click', () => { state.tutorialOpen = !state.tutorialOpen; render(); });
+  $('#private-key-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!isLocalOffline()) return setKeyImportStatus('Real key import requires localhost and a disconnected network.', 'error');
+    const form = new FormData(e.currentTarget);
+    if (!form.get('keyConfirm')) return setKeyImportStatus('Confirm that this is a disposable, empty wallet key.', 'error');
+    try {
+      const parsed = await parseSecretInput(String(form.get('privateKey') || ''));
+      state.backupSecret = parsed; state.shares = []; state.recovered = false; state.recoveredOutput = '';
+      render(); toast('Key loaded in memory. No copy was saved.');
+    } catch (error) { setKeyImportStatus(escapeHtml(error.message), 'error'); }
+  });
   $$('[data-action]').forEach(el => el.addEventListener('click', () => {
     const a = el.dataset.action;
     if (a === 'create-wallet' || a === 'new-wallet') makeWallet();
     else if (a === 'make-shares') setupShares();
+    else if (a === 'clear-key') {
+      state.backupSecret = state.wallet ? { hex: state.wallet.secret, format: 'demo', kind: 'demo' } : null;
+      state.shares = []; state.recovered = false; state.recoveredOutput = ''; render(); toast('Key and shares cleared from the app session');
+    }
     else if (a === 'start-recovery') createRecovery();
     else if (a === 'cancel-recovery') cancelRecovery();
     else if (a === 'finalize-recovery') finalizeRecovery();
@@ -211,19 +329,42 @@ function bindEvents() {
   }));
   $$('[data-vote]').forEach(el => el.addEventListener('click', () => voteGuardian(Number(el.dataset.vote))));
   $$('[data-copy]').forEach(el => el.addEventListener('click', async () => { try { await navigator.clipboard.writeText(el.dataset.copy); toast('Share copied to clipboard'); } catch { toast('Clipboard access is unavailable in this browser', true); } }));
+  $$('[data-copy-secret]').forEach(el => el.addEventListener('click', async () => {
+    if (!isLocalOffline()) return toast('Secret copying is disabled unless localhost is offline', true);
+    try { await navigator.clipboard.writeText(el.dataset.copySecret); toast('Recovered key copied. Clear your clipboard when finished.'); }
+    catch { toast('Clipboard access is unavailable in this browser', true); }
+  }));
   $('[data-help]')?.addEventListener('click', () => { $('#help-modal').hidden = false; });
   $('[data-close]')?.addEventListener('click', () => { $('#help-modal').hidden = true; });
   $('#help-modal')?.addEventListener('click', e => { if (e.target.id === 'help-modal') e.currentTarget.hidden = true; });
-  $('#recovery-form')?.addEventListener('submit', e => {
+  $('#recovery-form')?.addEventListener('submit', async e => {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
     const values = [fields.get('share1'), fields.get('share2'), fields.get('share3')].map(x => String(x || '').trim()).filter(Boolean);
     if (values.length < 3) return updateStatus('Enter three shares to reconstruct the secret.', 'error');
     try {
       const recovered = combineShares(values);
-      if (recovered !== state.wallet.secret) throw new Error('These shares belong to a different secret.');
-      state.recovered = true; render(); toast('Secret reconstructed successfully');
+      const inMemoryDemoShares = state.backupSecret?.kind === 'demo' && recovered.format === 'demo' && values.every(value => state.shares.some(share => share.value === value));
+      if (!isLocalOffline() && !inMemoryDemoShares) throw new Error('For safety, imported or external shares can only be reconstructed from localhost while offline.');
+      const output = await formatRecoveredKey(recovered);
+      state.recovered = true; state.recoveredOutput = output;
+      state.recoveredMatches = Boolean(state.backupSecret && state.backupSecret.hex === recovered.hex && state.backupSecret.format === recovered.format);
+      render(); toast('Secret reconstructed');
     } catch (err) { updateStatus(escapeHtml(err.message), 'error'); }
   });
 }
+function setKeyImportStatus(message, kind = '') {
+  const el = $('#key-import-status'); if (el) el.innerHTML = message ? `<span class="status-message ${kind}">${message}</span>` : '';
+}
+window.addEventListener('offline', () => { render(); toast('Offline mode detected'); });
+window.addEventListener('online', () => {
+  if (state.backupSecret?.kind === 'key') {
+    state.backupSecret = null; state.shares = []; state.recovered = false; state.recoveredOutput = '';
+    render(); toast('Network detected. The private-key session was cleared.', true);
+  } else render();
+});
+window.addEventListener('pagehide', () => {
+  document.querySelectorAll('textarea').forEach(field => { field.value = ''; });
+  if (state.backupSecret?.kind === 'key') { state.backupSecret = null; state.shares = []; state.recoveredOutput = ''; }
+});
 render();

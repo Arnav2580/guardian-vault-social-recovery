@@ -6,13 +6,15 @@ Guardian Vault is a responsive browser app that demonstrates two ways to recover
 
 **Live demo:** [pblblockchain.vercel.app](https://pblblockchain.vercel.app) · **Source:** [github.com/Arnav2580/guardian-vault-social-recovery](https://github.com/Arnav2580/guardian-vault-social-recovery)
 
-> **Safety:** This prototype generates demo-only random data. It does not connect to a blockchain, store funds, or implement a production wallet. Never enter a real seed phrase or private key.
+> **Safety:** The Vercel demo accepts sample data only. The optional private-key workflow is enabled only on `localhost` while the browser reports that it is offline. Even then, use a newly created disposable wallet with no funds. Never use a wallet you rely on. This unaudited classroom code is not a secure wallet or a production backup tool.
 
 ## Features
 
 - **Demo smart wallet:** Creates a random address, 32-byte secret, and sample balance in browser memory.
 - **Social recovery:** A guardian starts recovery, three of five sample guardians approve, and the current owner can cancel or finalize the request.
 - **Shamir backup:** Splits the demo secret into five shares with a 3-of-5 threshold and reconstructs it from three shares.
+- **Offline private-key exercise:** On localhost while disconnected from the internet, splits a single Bitcoin WIF, 32-byte hex key (such as an exported EVM account key), or other printable encoded key into five shares and reconstructs it from three.
+- **No key persistence:** The app does not write imported key material to local storage or send it to an app server. Reconnecting the browser clears the app's references to the imported key and shares; JavaScript cannot promise secure memory erasure.
 - **Responsive interface:** Overview, guardian list, recovery flow, and backup screens are designed for presentation on a laptop or phone.
 - **Local only:** No account, backend, contract, wallet extension, or network connection is required.
 
@@ -32,7 +34,21 @@ npm run build
 npm run preview
 ```
 
-The `dist/` directory is a static site and can be deployed to Vercel.
+The `dist/` directory is a static site and can be deployed to Vercel. The private-key import form is hidden on hosted domains.
+
+## Offline single-key exercise
+
+This feature is for a disposable wallet key with no funds. Do **not** use your regular MetaMask, Uniswap, exchange, hardware-wallet, or other active wallet. Anyone who obtains three shares can spend from the corresponding address. Treat every share as sensitive.
+
+1. While online, run `npm install` and make sure the app starts with `npm run dev`.
+2. Stop the server, disconnect the device from the internet, then run `npm run dev` again. Keep it bound to `127.0.0.1`; do not expose it to your LAN.
+3. Open the localhost URL. The import form becomes available only when the browser reports offline.
+4. Import a **single private key export**. Supported inputs include Bitcoin mainnet/test-family WIF, 32-byte hex (with or without `0x`, including MetaMask-style account-key exports), and a single printable encoded key string such as Base58 or Base64.
+5. Create five shares and keep them in separate places. Reconstruct with any three. Clear the app session and clipboard when finished.
+
+This does not support seed phrases, extended keys (`xprv`/`tprv`), JSON wallet files, encrypted keystores, or smart-contract wallet recovery. A private key only represents one account key; it does not back up an entire HD wallet. The generic encoded-key option preserves the input string exactly but does not validate its chain or key format. When the browser detects a network connection, the app clears its references to an imported key and its shares.
+
+Social recovery remains a separate simulated smart-wallet flow. It does not change ownership of Bitcoin, Ethereum, MetaMask, or Uniswap accounts.
 
 ## Live demo walkthrough
 
@@ -47,7 +63,7 @@ Use the collapsible **Quick tutorial** on the overview to move through the three
 
 The implementation in `src/main.js` uses Shamir Secret Sharing over the prime field **F₍₂₅₇₎**. Each secret byte is the polynomial's constant term. For each byte, the browser samples random coefficients for a degree-two polynomial. The app evaluates the polynomial at five distinct x-coordinates. Any three points interpolate the polynomial at x = 0 using Lagrange interpolation, which recovers the original byte.
 
-The `GV1` share format is a demo-specific encoding: a version marker, an index, and 32 three-hex-digit field values. It is not a standardized interoperable format. This implementation does **not** implement Feldman Verifiable Secret Sharing (VSS), authenticated share distribution, a secure enclave, password encryption, or audited cryptographic storage.
+The `GV2` share format is a demo-specific encoding that carries a format marker, share index, and three-hex-digit field values. It is not a standardized interoperable format. This implementation does **not** implement Feldman Verifiable Secret Sharing (VSS), authenticated share distribution, a secure enclave, password encryption, or audited cryptographic storage. It has not been reviewed for real-money use.
 
 ## Social recovery model
 
